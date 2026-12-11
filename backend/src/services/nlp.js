@@ -92,8 +92,16 @@ function classifyIntent(normalizedQuestion) {
 }
 
 function extractEntities(normalizedQuestion, sites = []) {
-  const years = [...new Set((normalizedQuestion.match(/\b(?:19|20)\d{2}\b/g) || []).map(Number))]
+  let years = [...new Set((normalizedQuestion.match(/\b(?:19|20)\d{2}\b/g) || []).map(Number))]
     .sort((a, b) => a - b)
+
+  // Convert phrases such as "last 5 years" into an explicit calendar-year range.
+  const relativeYears = normalizedQuestion.match(/\b(?:last|past|previous)\s+(\d{1,2})\s+years?\b/)
+  if (years.length === 0 && relativeYears) {
+    const count = Math.max(1, Math.min(Number(relativeYears[1]), 10))
+    const currentYear = new Date().getFullYear()
+    years = Array.from({ length: count }, (_, index) => currentYear - count + index + 1)
+  }
 
   // Match the longest known mine/site name first to avoid partial matches.
   const candidates = sites
