@@ -354,6 +354,16 @@ export interface QueryResult {
   data?: Record<string, unknown> | null; chartType?: string | null
   sources: { doc?: string; page?: number; source?: string }[]
   confidence: number; disclaimer: string
+  nlp?: {
+    confidence: number
+    matchedTerms: string[]
+    tokens: string[]
+    entities: {
+      years: number[]
+      siteName: string | null
+      siteCode: string | null
+    }
+  }
 }
 
 export interface OfficialQueryData {
