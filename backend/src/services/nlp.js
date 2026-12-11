@@ -1,0 +1,125 @@
+'use strict'
+
+/**
+ * Small, explainable NLP pipeline for Ask LANZEY.
+ *
+ * This is rule-based NLP (not a trained language model): it normalizes and
+ * tokenizes a question, classifies its mining-domain intent with a synonym
+ * lexicon, and extracts year/site entities so the query engine can retrieve
+ * matching database records.
+ */
+
+const INTENT_TERMS = {
+  production_query: [
+    'production', 'produced', 'producing', 'output', 'tonnage', 'tonnes',
+    'coal mined', 'coal output', 'extraction',
+  ],
+  geology_query: [
+    'geology', 'geological', 'seam', 'strata', 'formation', 'fault',
+    'overburden', 'depth', 'gcv',
+  ],
+  reserve_query: [
+    'reserve', 'reserves', 'resource', 'resources', 'mineable', 'resource estimate',
+  ],
+  machinery_query: [
+    'machine', 'machinery', 'equipment', 'fleet', 'excavator', 'dumper',
+    'dragline', 'breakdown', 'maintenance',
+  ],
+  environment_query: [
+    'environment', 'environmental', 'compliance', 'pollution', 'emission',
+    'dust', 'water quality', 'air quality',
+  ],
+  risk_query: [
+    'risk', 'hazard', 'safety', 'accident', 'incident', 'unsafe',
+  ],
+  document_query: [
+    'document', 'documents', 'report', 'reports', 'file', 'files', 'uploaded',
+  ],
+  dispatch_query: [
+    'dispatch', 'transport', 'shipment', 'railway', 'rake',
+  ],
+}
+
+function normalizeText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function tokenize(value) {
+  const normalized = normalizeText(value)
+  return normalized ? normalized.split(/\s+/) : []
+}
+
+function containsPhrase(normalizedQuestion, phrase) {
+  const normalizedPhrase = normalizeText(phrase)
+  return normalizedQuestion.includes(` ${normalizedPhrase} `)
+}
+
+function classifyIntent(normalizedQuestion) {
+  const scores = Object.entries(INTENT_TERMS).map(([intent, terms]) => {
+    const matchedTerms = terms.filter(term => containsPhrase(normalizedQuestion, term))
+    return { intent, score: matchedTerms.length, matchedTerms }
+  }).sort((a, b) => b.score - a.score)
+
+  const best = scores[0]
+  const second = scores[1]
+  if (!best || best.score === 0 || best.score === second?.score) {
+    return { intent: 'general', matchedTerms: [], confidence: 0 }
+  }
+
+  // This is a rule-match strength, not a statistical probability.
+  const confidence = Math.min(0.95, 0.55 + (best.score / (best.score + (second?.score || 0) + 1)) * 0.4)
+  return {
+    intent: best.intent,
+    matchedTerms: best.matchedTerms,
+    confidence: Number(confidence.toFixed(2)),
+  }
+}
+
+function extractEntities(normalizedQuestion, sites = []) {
+  const years = [...new Set((normalizedQuestion.match(/\b(?:19|20)\d{2}\b/g) || []).map(Number))]
+    .sort((a, b) => a - b)
+
+  // Match the longest known mine/site name first to avoid partial matches.
+  const candidates = sites
+    .flatMap(site => [
+      { name: site.name, code: site.code || null },
+      { name: site.code, code: site.code || null },
+    ])
+    .filter(site => site.name)
+    .sort((a, b) => normalizeText(b.name).length - normalizeText(a.name).length)
+
+  const matchedSite = candidates.find(site => containsPhrase(normalizedQuestion, site.name))
+
+  return {
+    years,
+    siteName: matchedSite?.name || null,
+    siteCode: matchedSite?.code || null,
+  }
+}
+
+/**
+ * Analyze a user's natural-language mining question.
+ * @param {string} question
+ * @param {{name: string, code?: string}[]} sites known mines from the database
+ */
+function analyzeQuestion(question, sites = []) {
+  const normalizedQuestion = normalizeText(question)
+  const tokens = tokenize(question)
+  const classification = classifyIntent(` ${normalizedQuestion} `)
+  const entities = extractEntities(normalizedQuestion, sites)
+
+  return {
+    intent: classification.intent,
+    confidence: classification.confidence,
+    matchedTerms: classification.matchedTerms,
+    tokens,
+    entities,
+  }
+}
+
+module.exports = { analyzeQuestion, normalizeText, tokenize }
