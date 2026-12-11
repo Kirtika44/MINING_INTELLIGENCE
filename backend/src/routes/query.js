@@ -9,6 +9,7 @@
 const express = require('express')
 const { prisma } = require('../utils/prisma')
 const { authenticate } = require('../middleware/auth')
+const { analyzeQuestion } = require('../services/nlp')
 
 const router = express.Router()
 router.use(authenticate)
@@ -21,17 +22,22 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: 'Question is required.' })
     }
 
-    const q = question.toLowerCase()
+    const sites = await prisma.site.findMany({ select: { name: true, code: true } })
+    const nlp = analyzeQuestion(question, sites)
+    const intent = nlp.intent
 
-    // ── Intent parsing ──────────────────────────────────────────
-    const intent = parseIntent(q)
-
-    // ── Execute query based on intent ───────────────────────────
-    const result = await executeQuery(intent, question)
+    // ── Execute the database query selected by the NLP pipeline ──
+    const result = await executeQuery(intent, question, nlp.entities)
 
     res.json({
       question,
       intent,
+      nlp: {
+        confidence: nlp.confidence,
+        matchedTerms: nlp.matchedTerms,
+        tokens: nlp.tokens,
+        entities: nlp.entities,
+      },
       answer:     result.answer,
       data:       result.data,
       chartType:  result.chartType,
@@ -114,38 +120,20 @@ router.post('/official', async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
-// ── Intent parsing ────────────────────────────────────────────────────
-function parseIntent(q) {
-  if (q.includes('production') || q.includes('produc') || q.includes('mt') || q.includes('tonne'))
-    return 'production_query'
-  if (q.includes('seam') || q.includes('geological') || q.includes('geology') || q.includes('strata'))
-    return 'geology_query'
-  if (q.includes('reserve') || q.includes('resources'))
-    return 'reserve_query'
-  if (q.includes('machine') || q.includes('machinery') || q.includes('equipment'))
-    return 'machinery_query'
-  if (q.includes('environment') || q.includes('compliance') || q.includes('pollution') || q.includes('emission'))
-    return 'environment_query'
-  if (q.includes('risk') || q.includes('hazard') || q.includes('safety'))
-    return 'risk_query'
-  if (q.includes('document') || q.includes('report') || q.includes('file'))
-    return 'document_query'
-  if (q.includes('dispatch') || q.includes('transport'))
-    return 'dispatch_query'
-  return 'general'
-}
 
 // ── Query executor ────────────────────────────────────────────────────
-async function executeQuery(intent, originalQuestion) {
+async function executeQuery(intent, originalQuestion, entities = {}) {
   const q = originalQuestion.toLowerCase()
 
   // Extract mine name hints
   const mineMatch = q.match(/mine\s+([a-z0-9\s]+?)(?:\s+mine)?(?:\s+production|\s+seam|\s+reserve|\s+data|$)/i)
-  const mineName  = mineMatch?.[1]?.trim()
+  const mineName = entities.siteName || mineMatch?.[1]?.trim()
 
-  // Extract year hints
-  const yearMatch = q.match(/(\d{4})/g)
-  const years     = yearMatch ? yearMatch.map(Number) : []
+  // Prefer the years already extracted by NLP; keep the regex as a fallback.
+  const yearMatch = q.match(/\b(?:19|20)\d{2}\b/g)
+  const years = entities.years?.length
+    ? entities.years
+    : (yearMatch ? yearMatch.map(Number) : [])
 
   let site = null
   if (mineName) {
