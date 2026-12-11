@@ -67,6 +67,30 @@ function AnswerPanel({ result, reduced }: { result: QueryResult; reduced: boolea
         </div>
       </div>
 
+      {result.nlp && (
+        <div className="rounded-xl border border-[#1c3828] p-3" style={{background:'#0e1f16'}}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-coal-green text-[10px] font-semibold uppercase tracking-widest">NLP analysis</span>
+            <span className="text-white text-xs">
+              Intent: {result.intent?.replace(/_/g, ' ') || 'general'}
+            </span>
+            <span className="text-[#6b7280] text-xs">
+              Match strength: {Math.round(result.nlp.confidence * 100)}%
+            </span>
+          </div>
+          {result.nlp.matchedTerms.length > 0 && (
+            <p className="text-[#9ab5a0] text-xs mt-2">
+              Matched terms: {result.nlp.matchedTerms.join(', ')}
+            </p>
+          )}
+          {(result.nlp.entities.siteName || result.nlp.entities.years.length > 0) && (
+            <p className="text-[#9ab5a0] text-xs mt-1">
+              Extracted entities: {[result.nlp.entities.siteName, ...result.nlp.entities.years].filter(Boolean).join(' · ')}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Sources */}
       {result.sources.length>0&&(
         <div className={`${reduced?'':'transition-all duration-500'} ${parts[1]||reduced?'opacity-100 translate-y-0':'opacity-0 translate-y-3'}`}
