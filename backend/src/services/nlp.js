@@ -56,7 +56,8 @@ function tokenize(value) {
 
 function containsPhrase(normalizedQuestion, phrase) {
   const normalizedPhrase = normalizeText(phrase)
-  return normalizedQuestion.includes(` ${normalizedPhrase} `)
+  const boundedQuestion = ` ${normalizeText(normalizedQuestion)} `
+  return boundedQuestion.includes(` ${normalizedPhrase} `)
 }
 
 function classifyIntent(normalizedQuestion) {
@@ -87,13 +88,13 @@ function extractEntities(normalizedQuestion, sites = []) {
   // Match the longest known mine/site name first to avoid partial matches.
   const candidates = sites
     .flatMap(site => [
-      { name: site.name, code: site.code || null },
-      { name: site.code, code: site.code || null },
+      { match: site.name, name: site.name, code: site.code || null },
+      { match: site.code, name: site.name, code: site.code || null },
     ])
-    .filter(site => site.name)
-    .sort((a, b) => normalizeText(b.name).length - normalizeText(a.name).length)
+    .filter(site => site.match)
+    .sort((a, b) => normalizeText(b.match).length - normalizeText(a.match).length)
 
-  const matchedSite = candidates.find(site => containsPhrase(normalizedQuestion, site.name))
+  const matchedSite = candidates.find(site => containsPhrase(normalizedQuestion, site.match))
 
   return {
     years,
