@@ -67,16 +67,26 @@ function classifyIntent(normalizedQuestion) {
   }).sort((a, b) => b.score - a.score)
 
   const best = scores[0]
-  const second = scores[1]
-  if (!best || best.score === 0 || best.score === second?.score) {
+  if (!best || best.score === 0) {
     return { intent: 'general', matchedTerms: [], confidence: 0 }
   }
 
+  const tied = scores.filter(item => item.score === best.score)
+  // Generic "report/document" wording should not hide a clear domain intent.
+  const selected = tied.find(item => item.intent !== 'document_query')
+    || (tied.length === 1 ? tied[0] : null)
+  if (!selected) {
+    return { intent: 'general', matchedTerms: [], confidence: 0 }
+  }
+
+  const second = scores.find(item =>
+    item.intent !== selected.intent && item.intent !== 'document_query'
+  )
   // This is a rule-match strength, not a statistical probability.
-  const confidence = Math.min(0.95, 0.55 + (best.score / (best.score + (second?.score || 0) + 1)) * 0.4)
+  const confidence = Math.min(0.95, 0.55 + (selected.score / (selected.score + (second?.score || 0) + 1)) * 0.4)
   return {
-    intent: best.intent,
-    matchedTerms: best.matchedTerms,
+    intent: selected.intent,
+    matchedTerms: selected.matchedTerms,
     confidence: Number(confidence.toFixed(2)),
   }
 }
