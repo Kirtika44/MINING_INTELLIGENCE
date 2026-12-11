@@ -147,7 +147,7 @@ async function executeQuery(intent, originalQuestion, entities = {}) {
       const where = {}
       if (site) where.siteId = site.id
       if (years.length === 1) where.year = years[0]
-      if (years.length === 2) where.year = { gte: Math.min(...years), lte: Math.max(...years) }
+      if (years.length >= 2) where.year = { gte: Math.min(...years), lte: Math.max(...years) }
 
       const records = await prisma.production.findMany({
         where,
@@ -246,6 +246,75 @@ async function executeQuery(intent, originalQuestion, entities = {}) {
         chartType: 'table',
         sources: extractSources(risks),
         confidence: 0.90,
+      }
+    }
+
+    case 'environment_query': {
+      const where = site ? { siteId: site.id } : {}
+      const records = await prisma.environmentalData.findMany({
+        where,
+        orderBy: { monitoringDate: 'desc' },
+        take: 200,
+        include: { site: { select: { name: true } } },
+      })
+
+      if (records.length === 0) {
+        return { answer: 'Data not available — no environmental records found.', data: null, sources: [], confidence: 0.1 }
+      }
+
+      const nonCompliant = records.filter(record => record.compliant === false).length
+      return {
+        answer: `${records.length} environmental records found. ${nonCompliant} are marked non-compliant.`,
+        data: { type: 'environment', records },
+        chartType: 'table',
+        sources: extractSources(records),
+        confidence: 0.88,
+      }
+    }
+
+    case 'document_query': {
+      const documents = await prisma.document.findMany({
+        where: site ? { siteId: site.id } : {},
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          id: true, originalName: true, mimeType: true, status: true, createdAt: true,
+          site: { select: { name: true } },
+        },
+      })
+
+      if (documents.length === 0) {
+        return { answer: 'Data not available — no uploaded documents found.', data: null, sources: [], confidence: 0.1 }
+      }
+
+      return {
+        answer: `${documents.length} uploaded document(s) found.`,
+        data: { type: 'documents', documents },
+        chartType: 'table',
+        sources: documents.slice(0, 5).map(document => ({ doc: document.originalName, source: document.site?.name })),
+        confidence: 0.9,
+      }
+    }
+
+    case 'dispatch_query': {
+      const records = await prisma.dispatch.findMany({
+        where: site ? { siteId: site.id } : {},
+        orderBy: { date: 'asc' },
+        take: 200,
+        include: { site: { select: { name: true } } },
+      })
+
+      if (records.length === 0) {
+        return { answer: 'Data not available — no dispatch records found.', data: null, sources: [], confidence: 0.1 }
+      }
+
+      const total = records.reduce((sum, record) => sum + record.dispatchMT, 0)
+      return {
+        answer: `${records.length} dispatch records found. Total dispatched: ${total.toFixed(2)} MT.`,
+        data: { type: 'dispatch', records, totalDispatchMT: total },
+        chartType: 'table',
+        sources: extractSources(records),
+        confidence: 0.88,
       }
     }
 
